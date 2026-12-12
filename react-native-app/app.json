@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Daily Tracker",
+    "slug": "daily-tracker",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": { "backgroundColor": "#f5f6f4" },
+    "ios": { "supportsTablet": true },
+    "android": { "package": "com.dailytracker.app" }
+  }
+}
