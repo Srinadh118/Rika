@@ -2,18 +2,26 @@ const { Router } = require('express');
 const rateLimit = require('express-rate-limit');
 const auth = require('./auth.service');
 const { authenticate } = require('../../middleware/authenticate');
-const { nodeEnv, refreshTtlDays } = require('../../config/env');
+const { nodeEnv, refreshTtlDays, webOrigins } = require('../../config/env');
 
 const router = Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false });
+const sameSite = nodeEnv === 'production' ? 'none' : 'strict';
 const cookieOptions = {
   httpOnly: true,
   secure: nodeEnv === 'production',
-  sameSite: 'strict',
+  sameSite,
   path: '/api/v1/auth',
   maxAge: refreshTtlDays * 24 * 60 * 60 * 1000,
 };
-const clearCookieOptions = { httpOnly: true, secure: nodeEnv === 'production', sameSite: 'strict', path: '/api/v1/auth' };
+const clearCookieOptions = { httpOnly: true, secure: nodeEnv === 'production', sameSite, path: '/api/v1/auth' };
+
+function requireTrustedWebOrigin(req, res, next) {
+  if (req.body?.client === 'web' && !webOrigins.includes(req.get('Origin'))) {
+    return res.status(403).json({ error: { code: 'FORBIDDEN_ORIGIN', message: 'Web origin is not allowed' } });
+  }
+  next();
+}
 
 function validateCredentials(req, res, next) {
   const { email, password, client } = req.body || {};
@@ -37,21 +45,21 @@ function respondWithSession(req, res, session, client) {
   return res.json(body);
 }
 
-router.post('/register', authLimiter, validateCredentials, async (req, res, next) => {
+router.post('/register', authLimiter, requireTrustedWebOrigin, validateCredentials, async (req, res, next) => {
   try {
     const session = await auth.register(req.credentials.email, req.credentials.password);
     return respondWithSession(req, res, session, req.credentials.client);
   } catch (error) { return next(error); }
 });
 
-router.post('/login', authLimiter, validateCredentials, async (req, res, next) => {
+router.post('/login', authLimiter, requireTrustedWebOrigin, validateCredentials, async (req, res, next) => {
   try {
     const session = await auth.login(req.credentials.email, req.credentials.password);
     return respondWithSession(req, res, session, req.credentials.client);
   } catch (error) { return next(error); }
 });
 
-router.post('/refresh', async (req, res, next) => {
+router.post('/refresh', requireTrustedWebOrigin, async (req, res, next) => {
   const client = req.body && req.body.client;
   if (!['web', 'mobile'].includes(client)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'client must be web or mobile' } });
   const token = client === 'web' ? req.cookies.refreshToken : req.body.refreshToken;
@@ -67,7 +75,7 @@ router.post('/refresh', async (req, res, next) => {
   }
 });
 
-router.post('/logout', async (req, res, next) => {
+router.post('/logout', requireTrustedWebOrigin, async (req, res, next) => {
   const client = req.body && req.body.client;
   if (!['web', 'mobile'].includes(client)) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'client must be web or mobile' } });
   const token = client === 'web' ? req.cookies.refreshToken : req.body.refreshToken;

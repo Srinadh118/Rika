@@ -100,12 +100,29 @@ async function run() {
     response = await fetch(`${baseUrl}/auth/logout`, { method: 'POST', headers, body: JSON.stringify({ client: 'mobile', refreshToken: session.refreshToken }) });
     assert.equal(response.status, 204, 'mobile logout revokes the rotated refresh token');
 
+    const webOrigin = 'https://rika-topaz.vercel.app';
     const webLogin = await fetch(`${baseUrl}/auth/login`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin },
       body: JSON.stringify({ email, password: 'correct-horse-battery', client: 'web' }),
     });
     assert.equal(webLogin.status, 200, 'web login succeeds');
+    assert.equal(webLogin.headers.get('access-control-allow-origin'), webOrigin, 'deployed web origin is allowed');
     assert.equal(webLogin.headers.get('access-control-allow-credentials'), 'true', 'web CORS allows credentialed requests');
+    const expectedSameSite = process.env.NODE_ENV === 'production' ? 'None' : 'Strict';
+    const issuedCookie = webLogin.headers.get('set-cookie') || '';
+    assert.match(issuedCookie, new RegExp(`SameSite=${expectedSameSite}`, 'i'), 'refresh cookie uses the environment-appropriate SameSite policy');
+    if (process.env.NODE_ENV === 'production') assert.match(issuedCookie, /;\s*Secure/i, 'cross-site production refresh cookie is Secure');
+    const unknownAccountLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin },
+      body: JSON.stringify({ email: `missing-${crypto.randomUUID()}@example.test`, password: 'correct-horse-battery', client: 'web' }),
+    });
+    assert.equal(unknownAccountLogin.status, 401, 'login for an unknown account is an authentication failure');
+    assert.equal((await unknownAccountLogin.json()).error.message, 'Invalid email or password', 'unknown accounts receive a clear credential error');
+    const untrustedLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://untrusted.example' },
+      body: JSON.stringify({ email, password: 'correct-horse-battery', client: 'web' }),
+    });
+    assert.equal(untrustedLogin.status, 403, 'untrusted origins cannot use cookie-based web authentication');
     const deployedPreflight = await fetch(`${baseUrl}/auth/login`, {
       method: 'OPTIONS', headers: { Origin: 'https://rika-topaz.vercel.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
     });
@@ -115,16 +132,23 @@ async function run() {
       method: 'OPTIONS', headers: { Origin: 'https://untrusted.example', 'Access-Control-Request-Method': 'POST' },
     });
     assert.equal(deniedPreflight.headers.get('access-control-allow-origin'), null, 'unlisted origins receive no CORS permission');
+    const emptyRefresh = await fetch(`${baseUrl}/auth/refresh`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin }, body: JSON.stringify({ client: 'web' }),
+    });
+    assert.equal(emptyRefresh.status, 401, 'missing web refresh cookie is handled as unauthenticated');
+    const clearedCookie = emptyRefresh.headers.get('set-cookie') || '';
+    assert.match(clearedCookie, new RegExp(`SameSite=${expectedSameSite}`, 'i'), 'refresh-cookie clearing uses the same SameSite policy');
+    if (process.env.NODE_ENV === 'production') assert.match(clearedCookie, /;\s*Secure/i, 'cleared production cookie remains Secure');
     let webCookie = webLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(webCookie?.startsWith('refreshToken='), 'web refresh token is delivered as a cookie');
     const webRefresh = await fetch(`${baseUrl}/auth/refresh`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', Cookie: webCookie },
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin, Cookie: webCookie },
       body: JSON.stringify({ client: 'web' }),
     });
     assert.equal(webRefresh.status, 200, 'web cookie refresh succeeds');
     webCookie = webRefresh.headers.get('set-cookie')?.split(';')[0];
     response = await fetch(`${baseUrl}/auth/logout`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', Cookie: webCookie },
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin, Cookie: webCookie },
       body: JSON.stringify({ client: 'web' }),
     });
     assert.equal(response.status, 204, 'web logout clears its cookie');
