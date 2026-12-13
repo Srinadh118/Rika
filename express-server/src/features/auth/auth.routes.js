@@ -71,7 +71,7 @@ router.post('/refresh', requireTrustedWebOrigin, async (req, res, next) => {
     if (client === 'mobile') data.refreshToken = session.refreshToken;
     return res.json({ data });
   } catch (error) {
-    if (client === 'web') res.clearCookie('refreshToken', clearCookieOptions);
+    if (client === 'web' && error.status === 401) res.clearCookie('refreshToken', clearCookieOptions);
     return next(error);
   }
 });

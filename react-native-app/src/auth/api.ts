@@ -30,7 +30,9 @@ async function refreshAccess(): Promise<string> {
     return result.data.accessToken;
   })().catch(async (cause) => {
     accessToken = null;
-    await SecureStore.deleteItemAsync(REFRESH_KEY);
+    if (cause instanceof ApiRequestError && cause.status === 401) {
+      await SecureStore.deleteItemAsync(REFRESH_KEY);
+    }
     throw cause;
   }).finally(() => { refreshInFlight = null; });
   return refreshInFlight;

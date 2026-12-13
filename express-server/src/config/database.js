@@ -19,6 +19,9 @@ async function connectDatabase() {
   return connectionPromise;
 }
 
-mongoose.connection.on('disconnected', () => { connectionPromise = undefined; });
+mongoose.connection.on('disconnected', () => {
+  connectionPromise = undefined;
+  console.info('MongoDB disconnected.');
+});
 
 module.exports = { connectDatabase };

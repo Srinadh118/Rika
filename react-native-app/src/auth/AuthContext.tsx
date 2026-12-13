@@ -26,8 +26,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await authApi.refresh(stored);
         const current = await authApi.me(session.data.accessToken);
         if (active) await accept({ data: { ...session.data, user: current.data.user } });
-      } catch {
-        await SecureStore.deleteItemAsync(REFRESH_KEY);
+      } catch (cause) {
+        if (cause instanceof Error && 'status' in cause && cause.status === 401) {
+          await SecureStore.deleteItemAsync(REFRESH_KEY);
+        }
         if (active) { setUser(null); setRefreshToken(null); }
       } finally { if (active) setLoading(false); }
     })();
