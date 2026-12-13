@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "express-server": {
+      "root": "express-server",
+      "framework": "express"
+    },
+    "react-web-app": {
+      "root": "react-web-app",
+      "framework": "vite"
+    }
+  },
+  "rewrites": []
+}
