@@ -10,7 +10,7 @@
 
 ## Client storage and transport
 
-- **Web:** refresh token is an `HttpOnly` cookie scoped to `/api/v1/auth`; requests use credentials. It is `SameSite=Strict` locally and `SameSite=None; Secure` in production to support the separate Vercel web/API sites. Production web auth POSTs are restricted to the configured CORS origins. Access token is held in React memory, not local storage.
+- **Web:** refresh token is an `HttpOnly` cookie scoped to `/api/v1/auth`; requests use credentials. It is `SameSite=Strict` locally and `SameSite=None; Secure; Partitioned` in production to support the separate Vercel web/API sites. Production web auth POSTs are restricted to the configured CORS origins. Access token is held in React memory, not local storage.
 - **Mobile:** refresh token is persisted with Expo SecureStore; it must not be moved to ordinary AsyncStorage or logs. The access token stays in memory.
 - **Both:** send the access token in the `Authorization: Bearer` header for protected requests.
 
@@ -26,6 +26,6 @@
 
 - Set a high-entropy `JWT_ACCESS_SECRET` (at least 32 characters), unique per environment, and protect it as a secret.
 - Use a managed/secured MongoDB deployment with authentication, network restrictions, and backups.
-- Serve clients and API over HTTPS. Add any custom deployed web origins to `WEB_ORIGIN` as a comma-separated list of exact origins (scheme and host, no path). Do not use `*` with credentialed requests. Production uses `SameSite=None; Secure` for refresh cookies, with web auth POSTs restricted by the same origin allowlist.
+- Serve clients and API over HTTPS. Add any custom deployed web origins to `WEB_ORIGIN` as a comma-separated list of exact origins (scheme and host, no path). Do not use `*` with credentialed requests. Production uses `SameSite=None; Secure; Partitioned` for refresh cookies, with web auth POSTs restricted by the same origin allowlist.
 - Configure refresh-token lifecycle, rate limits, logging, monitoring, and account recovery for the deployment threat model.
 - Do not log passwords, access tokens, refresh tokens, or cookies.

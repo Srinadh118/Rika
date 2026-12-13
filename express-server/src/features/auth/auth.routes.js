@@ -11,10 +11,11 @@ const cookieOptions = {
   httpOnly: true,
   secure: nodeEnv === 'production',
   sameSite,
+  partitioned: nodeEnv === 'production',
   path: '/api/v1/auth',
   maxAge: refreshTtlDays * 24 * 60 * 60 * 1000,
 };
-const clearCookieOptions = { httpOnly: true, secure: nodeEnv === 'production', sameSite, path: '/api/v1/auth' };
+const clearCookieOptions = { httpOnly: true, secure: nodeEnv === 'production', sameSite, partitioned: nodeEnv === 'production', path: '/api/v1/auth' };
 
 function requireTrustedWebOrigin(req, res, next) {
   if (req.body?.client === 'web' && !webOrigins.includes(req.get('Origin'))) {

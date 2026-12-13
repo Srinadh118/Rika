@@ -4,6 +4,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const path = require('node:path');
 const { webOrigins } = require('./config/env');
+const { connectDatabase } = require('./config/database');
 const apiRoutes = require('./routes');
 const { notFound, errorHandler } = require('./middleware/errors');
 
@@ -47,7 +48,14 @@ app.get('/', (req, res) => res.type('html').send(`<!doctype html>
     </main>
   </body>
 </html>`));
-app.use('/api/v1', apiRoutes);
+app.use('/api/v1', async (req, res, next) => {
+  try {
+    await connectDatabase();
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+}, apiRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

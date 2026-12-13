@@ -2,14 +2,12 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const mongoose = require('mongoose');
 const app = require('../src/app');
-const { connectDatabase } = require('../src/config/database');
 const User = require('../src/features/auth/user.model');
 const RefreshToken = require('../src/features/auth/refresh-token.model');
 const Tracker = require('../src/features/trackers/tracker.model');
 const Day = require('../src/features/days/day.model');
 
 async function run() {
-  await connectDatabase();
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
@@ -111,7 +109,10 @@ async function run() {
     const expectedSameSite = process.env.NODE_ENV === 'production' ? 'None' : 'Strict';
     const issuedCookie = webLogin.headers.get('set-cookie') || '';
     assert.match(issuedCookie, new RegExp(`SameSite=${expectedSameSite}`, 'i'), 'refresh cookie uses the environment-appropriate SameSite policy');
-    if (process.env.NODE_ENV === 'production') assert.match(issuedCookie, /;\s*Secure/i, 'cross-site production refresh cookie is Secure');
+    if (process.env.NODE_ENV === 'production') {
+      assert.match(issuedCookie, /;\s*Secure/i, 'cross-site production refresh cookie is Secure');
+      assert.match(issuedCookie, /;\s*Partitioned/i, 'cross-site production refresh cookie is partitioned');
+    }
     const unknownAccountLogin = await fetch(`${baseUrl}/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Origin: webOrigin },
       body: JSON.stringify({ email: `missing-${crypto.randomUUID()}@example.test`, password: 'correct-horse-battery', client: 'web' }),
@@ -138,7 +139,10 @@ async function run() {
     assert.equal(emptyRefresh.status, 401, 'missing web refresh cookie is handled as unauthenticated');
     const clearedCookie = emptyRefresh.headers.get('set-cookie') || '';
     assert.match(clearedCookie, new RegExp(`SameSite=${expectedSameSite}`, 'i'), 'refresh-cookie clearing uses the same SameSite policy');
-    if (process.env.NODE_ENV === 'production') assert.match(clearedCookie, /;\s*Secure/i, 'cleared production cookie remains Secure');
+    if (process.env.NODE_ENV === 'production') {
+      assert.match(clearedCookie, /;\s*Secure/i, 'cleared production cookie remains Secure');
+      assert.match(clearedCookie, /;\s*Partitioned/i, 'cleared production cookie remains partitioned');
+    }
     let webCookie = webLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(webCookie?.startsWith('refreshToken='), 'web refresh token is delivered as a cookie');
     const webRefresh = await fetch(`${baseUrl}/auth/refresh`, {
@@ -152,7 +156,7 @@ async function run() {
       body: JSON.stringify({ client: 'web' }),
     });
     assert.equal(response.status, 204, 'web logout clears its cookie');
-    console.info('Smoke test passed: web/mobile authentication and tracker flows, deployed-origin CORS, and untrusted-origin rejection.');
+    console.info('Smoke test passed: request-time Mongo connection, web/mobile authentication and tracker flows, partitioned production cookies, and CORS origin checks.');
   } finally {
     if (userId) {
       await Promise.all([
