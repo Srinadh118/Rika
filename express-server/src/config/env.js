@@ -2,6 +2,10 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+const defaultWebOrigins = ['http://localhost:5173', 'https://rika-topaz.vercel.app'];
+const configuredWebOrigins = (process.env.WEB_ORIGIN || '').split(',').map((origin) => origin.trim()).filter(Boolean);
+const webOrigins = [...new Set([...defaultWebOrigins, ...configuredWebOrigins])];
+
 const required = ['MONGODB_URI', 'JWT_ACCESS_SECRET'];
 const missing = required.filter((key) => !process.env[key]);
 if (missing.length) {
@@ -18,5 +22,5 @@ module.exports = {
   accessSecret: process.env.JWT_ACCESS_SECRET,
   accessTtl: process.env.JWT_ACCESS_TTL || '15m',
   refreshTtlDays: Number(process.env.REFRESH_TOKEN_TTL_DAYS) || 30,
-  webOrigins: (process.env.WEB_ORIGIN || 'http://localhost:5173').split(',').map((origin) => origin.trim()),
+  webOrigins,
 };

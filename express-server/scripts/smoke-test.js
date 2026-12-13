@@ -106,6 +106,15 @@ async function run() {
     });
     assert.equal(webLogin.status, 200, 'web login succeeds');
     assert.equal(webLogin.headers.get('access-control-allow-credentials'), 'true', 'web CORS allows credentialed requests');
+    const deployedPreflight = await fetch(`${baseUrl}/auth/login`, {
+      method: 'OPTIONS', headers: { Origin: 'https://rika-topaz.vercel.app', 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+    });
+    assert.equal(deployedPreflight.headers.get('access-control-allow-origin'), 'https://rika-topaz.vercel.app', 'deployed web origin is allowlisted');
+    assert.equal(deployedPreflight.headers.get('access-control-allow-credentials'), 'true', 'deployed web origin supports credentials');
+    const deniedPreflight = await fetch(`${baseUrl}/auth/login`, {
+      method: 'OPTIONS', headers: { Origin: 'https://untrusted.example', 'Access-Control-Request-Method': 'POST' },
+    });
+    assert.equal(deniedPreflight.headers.get('access-control-allow-origin'), null, 'unlisted origins receive no CORS permission');
     let webCookie = webLogin.headers.get('set-cookie')?.split(';')[0];
     assert.ok(webCookie?.startsWith('refreshToken='), 'web refresh token is delivered as a cookie');
     const webRefresh = await fetch(`${baseUrl}/auth/refresh`, {
@@ -119,7 +128,7 @@ async function run() {
       body: JSON.stringify({ client: 'web' }),
     });
     assert.equal(response.status, 204, 'web logout clears its cookie');
-    console.info('Smoke test passed: web/mobile register-login-refresh-logout, onboarding, question, acknowledgment, entries, typed skip, collision review, note, and week read.');
+    console.info('Smoke test passed: web/mobile authentication and tracker flows, deployed-origin CORS, and untrusted-origin rejection.');
   } finally {
     if (userId) {
       await Promise.all([
