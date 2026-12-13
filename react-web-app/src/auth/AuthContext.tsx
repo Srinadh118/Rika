@@ -10,6 +10,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const accept = (session: { data: { accessToken: string; user: User } }) => {
+    authApi.setAccessToken(session.data.accessToken);
     setAccessToken(session.data.accessToken);
     setUser(session.data.user);
   };
@@ -18,9 +19,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     authApi.refresh().then(async (session) => {
       if (!active) return;
-      const current = await authApi.me(session.data.accessToken);
+      const current = await authApi.me();
       if (active) accept({ data: { ...session.data, user: current.data.user } });
-    }).catch(() => { if (active) { setUser(null); setAccessToken(null); } }).finally(() => { if (active) setLoading(false); });
+    }).catch(() => { if (active) { authApi.setAccessToken(null); setUser(null); setAccessToken(null); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
 
@@ -30,7 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback((email: string, password: string) => authenticate(email, password, 'login'), [authenticate]);
   const register = useCallback((email: string, password: string) => authenticate(email, password, 'register'), [authenticate]);
   const logout = useCallback(async () => {
-    try { await authApi.logout(); } finally { setUser(null); setAccessToken(null); }
+    try { await authApi.logout(); } finally { authApi.setAccessToken(null); setUser(null); setAccessToken(null); }
   }, []);
 
   const value = useMemo(() => ({ user, loading, accessToken, login, register, logout }), [user, loading, accessToken, login, register, logout]);

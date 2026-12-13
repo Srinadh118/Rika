@@ -1,0 +1,138 @@
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const mongoose = require('mongoose');
+const app = require('../src/app');
+const { connectDatabase } = require('../src/config/database');
+const User = require('../src/features/auth/user.model');
+const RefreshToken = require('../src/features/auth/refresh-token.model');
+const Tracker = require('../src/features/trackers/tracker.model');
+const Day = require('../src/features/days/day.model');
+
+async function run() {
+  await connectDatabase();
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
+  const email = `smoke-${crypto.randomUUID()}@example.test`;
+  let userId;
+  try {
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200, 'health endpoint responds');
+
+    const register = await fetch(`${baseUrl}/auth/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct-horse-battery', client: 'mobile' }),
+    });
+    assert.equal(register.status, 200, 'register creates a session');
+    const registeredSession = (await register.json()).data;
+    userId = registeredSession.user.id;
+    const login = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'correct-horse-battery', client: 'mobile' }),
+    });
+    assert.equal(login.status, 200, 'login creates a session');
+    const loginSession = (await login.json()).data;
+    const refresh = await fetch(`${baseUrl}/auth/refresh`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client: 'mobile', refreshToken: loginSession.refreshToken }),
+    });
+    assert.equal(refresh.status, 200, 'refresh rotates the mobile refresh token');
+    const session = (await refresh.json()).data;
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${session.accessToken}` };
+
+    let profileResponse = await fetch(`${baseUrl}/profile`, { headers });
+    assert.equal(profileResponse.status, 200, 'profile endpoint responds before setup');
+    assert.equal((await profileResponse.json()).data.profile.onboardingComplete, false);
+
+    const setup = await fetch(`${baseUrl}/profile/setup`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        timezone: 'UTC', weekStartsOn: 1,
+        routine: { wakeTime: '07:00', sleepTime: '23:00', workStart: '09:00', workEnd: '17:00', freeTime: 'Evenings', existingHobbies: 'Reading' },
+        trackers: [{ name: 'Wake time', type: 'time' }, { name: 'Reading', type: 'toggle' }, { name: 'Meditation', type: 'toggle' }],
+      }),
+    });
+    assert.equal(setup.status, 201, 'onboarding saves preferences and trackers');
+    profileResponse = await fetch(`${baseUrl}/profile`, { headers });
+    assert.equal((await profileResponse.json()).data.profile.onboardingComplete, true, 'profile reflects completed onboarding');
+
+    let response = await fetch(`${baseUrl}/days/today`, { headers });
+    assert.equal(response.status, 200, 'today endpoint creates and returns the day');
+    let day = (await response.json()).data.day;
+    assert.equal(day.question.prompt, 'What time did you wake up?');
+    const wakeId = day.question.trackerId;
+    const readingId = day.slots.find((slot) => slot.name === 'Reading').trackerId;
+    const meditationId = day.slots.find((slot) => slot.name === 'Meditation').trackerId;
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${wakeId}/acknowledge`, { method: 'POST', headers, body: '{}' });
+    assert.equal(response.status, 200, 'acknowledgment succeeds');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === wakeId).state, 'acknowledged', 'acknowledgment does not mark a slot done');
+    assert.equal(day.question.trackerId, readingId, 'one next question is returned');
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${wakeId}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: '07:12', deviceId: 'smoke-test' }) });
+    assert.equal(response.status, 201, 'time entry succeeds');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === wakeId).entries[0].value, '07:12', 'user-entered time is retained');
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${readingId}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: true, deviceId: 'smoke-test' }) });
+    assert.equal(response.status, 201, 'toggle entry succeeds');
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${meditationId}/skip`, { method: 'POST', headers, body: JSON.stringify({ reason: 'busy' }) });
+    assert.equal(response.status, 200, 'typed skip succeeds');
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${wakeId}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: '07:12', deviceId: 'mobile-smoke-test' }) });
+    assert.equal(response.status, 201, 'a second device submission is retained');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === wakeId).needsReview, true, 'overlapping entries are surfaced without overwriting');
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${wakeId}/review`, { method: 'POST', headers, body: JSON.stringify({ resolution: 'same_event' }) });
+    assert.equal(response.status, 200, 'user collision review succeeds');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === wakeId).entries.length, 2, 'review preserves both source records');
+    assert.equal(day.slots.find((slot) => slot.trackerId === wakeId).needsReview, false);
+
+    response = await fetch(`${baseUrl}/days/${day.date}/notes`, { method: 'POST', headers, body: JSON.stringify({ text: 'Wrote an extra page', deviceId: 'smoke-test' }) });
+    assert.equal(response.status, 201, 'unplanned note succeeds');
+
+    response = await fetch(`${baseUrl}/weeks/current`, { headers });
+    assert.equal(response.status, 200, 'current week endpoint responds');
+    const week = (await response.json()).data.week;
+    assert.equal(week.days.length, 7, 'week returns seven days');
+    response = await fetch(`${baseUrl}/auth/logout`, { method: 'POST', headers, body: JSON.stringify({ client: 'mobile', refreshToken: session.refreshToken }) });
+    assert.equal(response.status, 204, 'mobile logout revokes the rotated refresh token');
+
+    const webLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173' },
+      body: JSON.stringify({ email, password: 'correct-horse-battery', client: 'web' }),
+    });
+    assert.equal(webLogin.status, 200, 'web login succeeds');
+    assert.equal(webLogin.headers.get('access-control-allow-credentials'), 'true', 'web CORS allows credentialed requests');
+    let webCookie = webLogin.headers.get('set-cookie')?.split(';')[0];
+    assert.ok(webCookie?.startsWith('refreshToken='), 'web refresh token is delivered as a cookie');
+    const webRefresh = await fetch(`${baseUrl}/auth/refresh`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', Cookie: webCookie },
+      body: JSON.stringify({ client: 'web' }),
+    });
+    assert.equal(webRefresh.status, 200, 'web cookie refresh succeeds');
+    webCookie = webRefresh.headers.get('set-cookie')?.split(';')[0];
+    response = await fetch(`${baseUrl}/auth/logout`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:5173', Cookie: webCookie },
+      body: JSON.stringify({ client: 'web' }),
+    });
+    assert.equal(response.status, 204, 'web logout clears its cookie');
+    console.info('Smoke test passed: web/mobile register-login-refresh-logout, onboarding, question, acknowledgment, entries, typed skip, collision review, note, and week read.');
+  } finally {
+    if (userId) {
+      await Promise.all([
+        RefreshToken.deleteMany({ user: userId }), Day.deleteMany({ user: userId }),
+        Tracker.deleteMany({ user: userId }), User.deleteOne({ _id: userId }),
+      ]);
+    }
+    await new Promise((resolve) => server.close(resolve));
+    await mongoose.disconnect();
+  }
+}
+
+run().catch((error) => {
+  console.error('Smoke test failed:', error);
+  process.exitCode = 1;
+});

@@ -1,44 +1,74 @@
-# API contract
+# Shared API contract
 
-Base path: `/api/v1`. Both clients use the same versioned REST API and response envelope.
+Base path: `/api/v1`. The Express server is the backend-for-frontend boundary shared by React web and React Native. Both clients use the same resource and response contracts; authentication refresh-token transport is client-specific.
 
-## Response shape
+## Response envelope
 
-Success responses return `{ "data": ... }`. Errors return `{ "error": { "code": "...", "message": "..." } }`. Logout returns `204 No Content`.
+Successful JSON responses use `{ "data": ... }`. Errors use `{ "error": { "code": "...", "message": "..." } }`. Logout returns `204 No Content`. Protected endpoints require `Authorization: Bearer <accessToken>`.
 
 ## Endpoints
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/health` | No | API process health check (does not independently verify MongoDB readiness) |
-| POST | `/auth/register` | No | Create account and issue a session |
-| POST | `/auth/login` | No | Authenticate and issue a session |
-| POST | `/auth/refresh` | No | Rotate refresh token and issue a new access token |
-| POST | `/auth/logout` | No | Revoke refresh token and clear web cookie |
-| GET | `/auth/me` | Bearer access token | Return current user |
+| GET | `/health` | No | API and database-ready health check |
+| POST | `/auth/register` | No | Create an account and session |
+| POST | `/auth/login` | No | Start a session |
+| POST | `/auth/refresh` | Refresh credential | Rotate the refresh credential |
+| POST | `/auth/logout` | No | Revoke refresh credential |
+| GET | `/auth/me` | Bearer | Return the current user |
+| GET | `/profile` | Bearer | Return profile and onboarding status |
+| POST | `/profile/setup` | Bearer | Save onboarding preferences and initial trackers |
+| PATCH | `/profile` | Bearer | Update timezone, week start, or routine preferences |
+| GET | `/trackers` | Bearer | List active trackers |
+| POST | `/trackers` | Bearer | Add a tracker |
+| PATCH | `/trackers/:trackerId` | Bearer | Edit tracker definition |
+| DELETE | `/trackers/:trackerId` | Bearer | Retire a tracker without deleting history |
+| GET | `/days/today` | Bearer | Get today's single next question and day record |
+| GET | `/days/:date` | Bearer | Read a date (`YYYY-MM-DD`) |
+| POST | `/days/:date/slots/:trackerId/acknowledge` | Bearer | Acknowledge that the prompt was understood; does not complete it |
+| POST | `/days/:date/slots/:trackerId/entries` | Bearer | Log an actual answer |
+| POST | `/days/:date/slots/:trackerId/skip` | Bearer | Record a typed skip reason |
+| POST | `/days/:date/slots/:trackerId/review` | Bearer | Resolve a multi-device overlap as same or separate events |
+| POST | `/days/:date/notes` | Bearer | Save an unplanned win or remark |
+| GET | `/weeks/current` | Bearer | Read the current week |
+| GET | `/weeks/:weekStart` | Bearer | Read a week beginning on the user's configured weekday |
 
-### Register and login
+## Onboarding and trackers
 
-Request body for both endpoints:
+`POST /profile/setup` accepts a profile and initial tracker list:
 
 ```json
-{ "email": "person@example.com", "password": "at-least-10-chars", "client": "web" }
+{
+  "timezone": "America/Los_Angeles",
+  "weekStartsOn": 1,
+  "routine": { "wakeTime": "07:00", "sleepTime": "23:00", "workStart": "09:00", "workEnd": "17:00", "freeTime": "Evenings", "existingHobbies": "Reading" },
+  "trackers": [{ "name": "Wake time", "type": "time" }, { "name": "Strength training", "type": "toggle" }]
+}
 ```
 
-Set `client` to `web` or `mobile`. The response contains `data.accessToken` and `data.user`. Web receives refresh token as the `refreshToken` HttpOnly cookie; mobile also receives `data.refreshToken` and must store it in OS-protected secure storage.
+Tracker `type` belongs to the definition: `toggle`, `numeric`, `time`, or `note`. Optional `daysOfWeek` uses `0` for Sunday through `6` for Saturday and defaults to every day. Trackers are retired, not hard-deleted, so past records remain readable.
 
-### Refresh
+## Daily records
 
-Web sends `{ "client": "web" }` with credentials enabled so the refresh cookie is included; the API rotates the cookie. Mobile sends `{ "client": "mobile", "refreshToken": "..." }` and replaces its stored refresh token with the one in `data.refreshToken`. A refresh token can only be used once.
+`GET /days/today` returns `{ data: { day } }`. `day.question` is at most one next prompt. Acknowledgment moves a slot from `unseen` to `acknowledged`; only an entry or explicit skip resolves it. A missing record is unlogged, not a failure. Time entries use the user's entered `HH:mm` value; `loggedAt` is server bookkeeping time.
 
-### Logout
+Example entry bodies:
 
-Web sends `{ "client": "web" }` with credentials enabled. Mobile sends `{ "client": "mobile", "refreshToken": "..." }`. The API revokes the refresh token. Existing access tokens remain valid until their short expiry; clients should discard them immediately on logout.
+```json
+{ "value": "07:10", "deviceId": "web" }
+{ "value": true, "deviceId": "web" }
+{ "value": 2.5, "deviceId": "web" }
+{ "value": "A note worth keeping", "deviceId": "web" }
+```
 
-### Protected request
+Skip reasons are `sick`, `busy`, `away`, or `no_reason`. Notes are stored separately from planned tracker entries. Writes are allowed only for today and earlier dates in the current configured week; closed weeks are read-only. Backfill does not have a time cutoff within the current week.
 
-Include `Authorization: Bearer <accessToken>`. A missing, invalid, or expired access token returns `401` with `UNAUTHENTICATED`.
+If multiple devices submit entries to the same slot, the API retains all submitted entries and marks the slot as needing review. `review` accepts `{ "resolution": "same_event" }` or `{ "resolution": "separate_events" }`; it records the user's decision without discarding original device submissions.
 
-## BFF/client integration
+## Week reads and computed behavior
 
-The Express API is the shared backend-for-frontend boundary for both clients. Keep route semantics and core response contracts stable across clients. Client-specific auth transport is limited to refresh-token delivery (cookie for web, response body for mobile); application data endpoints should return consistent resources to both clients unless a documented BFF use case requires a tailored representation.
+Week reads return seven chronologically ordered day summaries, including empty days. Empty states are descriptive and neutral. The API does not expose a daily adherence score. AI-generated weekly reads, consistency scoring, local offline queueing/sync, notification delivery, and the companion's learned timing/appetite rules are not implemented yet; do not substitute guessed scores or product behavior for them.
+
+## Client integration
+
+Both clients should treat the API as the source of truth and use the same endpoints. The web client sends the refresh cookie with credentials; mobile sends its SecureStore refresh token in the request body and stores each rotated token. Keep future API additions client-neutral unless a documented BFF requirement calls for otherwise.
