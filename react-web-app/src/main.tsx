@@ -7,5 +7,12 @@ import { AuthProvider } from './auth/AuthContext';
 import './styles.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><BrowserRouter><AuthProvider><App /></AuthProvider></BrowserRouter><Analytics /></React.StrictMode>,
+  <React.StrictMode>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+        <Analytics />
+      </AuthProvider>
+    </BrowserRouter>
+  </React.StrictMode>,
 );
