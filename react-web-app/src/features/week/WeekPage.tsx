@@ -1,26 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { appApi, type Week } from '../../auth/api';
-
-const dateTitle = (value: string) => new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' }).format(new Date(`${value}T12:00:00`));
-const valueText = (value: unknown) => typeof value === 'boolean' ? 'logged' : String(value);
+const fmt = (value: string, options: Intl.DateTimeFormatOptions = { weekday: 'short' }) => new Intl.DateTimeFormat(undefined, options).format(new Date(`${value}T12:00:00`));
 const shiftWeek = (value: string, amount: number) => { const date = new Date(`${value}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + amount * 7); return date.toISOString().slice(0, 10); };
-
 export function WeekPage() {
-  const [week, setWeek] = useState<Week | null>(null);
-  const [start, setStart] = useState<string | undefined>();
-  const [error, setError] = useState('');
-  useEffect(() => { setError(''); appApi.week(start).then(setWeek).catch((cause) => setError(cause instanceof Error ? cause.message : 'Could not load week')); }, [start]);
-  return <main className="day-shell"><header className="app-header"><Link to="/app" className="wordmark"><span className="brand-mark">r</span><span>Rika</span></Link><nav><Link to="/app/trackers">Trackers</Link></nav></header>
-    <section className="week-page"><p className="eyebrow">THE WEEK, AS IT WAS LOGGED</p><h1>{week ? `${dateTitle(week.weekStart)} — ${dateTitle(week.weekEnd)}` : 'This week'}</h1><div className="week-controls"><button className="quiet-link" disabled={!week} onClick={() => week && setStart(shiftWeek(week.weekStart, -1))}>← Previous week</button><button className="quiet-link" disabled={!week || week.isCurrentWeek} onClick={() => setStart(undefined)}>Current week</button></div>
-      {error && <p className="error" role="alert">{error}</p>}{week && <div className="week-reading">{week.days.map((day) => {
-        const hasContent = day.entriesCount > 0 || day.notesCount > 0;
-        const logged = day.slots.flatMap((slot) => slot.entries.map((entry) => `${slot.name}: ${valueText(entry.value)}`));
-        const today = week.days.find((item) => item.isToday)?.date;
-        const canOpen = week.isCurrentWeek && !!today && day.date <= today;
-        return <article className={`week-line ${!hasContent ? 'quiet-day' : ''}`} key={day.date}><div><p className="week-date">{dateTitle(day.date)}</p><p className="week-summary">{hasContent ? [...logged, `${day.notesCount ? `${day.notesCount} note${day.notesCount > 1 ? 's' : ''}` : ''}`].filter(Boolean).join(' · ') : 'No entries'}</p></div>{canOpen ? <Link className="week-open" to={`/app/day/${day.date}`}>Open</Link> : <span className="week-open">{week.isCurrentWeek && day.isToday === false && day.date > (week.days.find((item) => item.isToday)?.date || '') ? 'Ahead' : 'Read only'}</span>}</article>;
-      })}</div>}
-      <p className="week-footnote">No score or streak. Just the record.</p>
-    </section>
-  </main>;
+ const [week,setWeek]=useState<Week|null>(null); const [start,setStart]=useState<string>(); const [error,setError]=useState(''); const viewport=useRef<HTMLDivElement>(null); const [scale,setScale]=useState(1);
+ useEffect(()=>{setError('');appApi.week(start).then(setWeek).catch(e=>setError(e instanceof Error?e.message:'Could not load week'));},[start]);
+ const columns=week?.days.flatMap(d=>d.slots.map(s=>s.name)).filter((n,i,a)=>a.indexOf(n)===i) || [];
+ return <main className="day-shell rika-home"><header className="app-header"><nav><Link to="/app">Home</Link><Link className="active" to="/app/week">Week</Link><Link to="/app/trackers">Trackers</Link></nav><Link to="/app/profile" className="wordmark" aria-label="Rika profile and settings"><span className="brand-mark">r</span></Link></header>
+ <section className="week-page"><p className="eyebrow">YOUR WEEK</p><h1>{week?`${fmt(week.weekStart,{month:'short',day:'numeric'})} — ${fmt(week.weekEnd,{month:'short',day:'numeric'})}`:'This week'}</h1><div className="week-controls"><button className="quiet-link" disabled={!week} onClick={()=>week&&setStart(shiftWeek(week.weekStart,-1))}>← Previous</button><button className="quiet-link" disabled={!week||week.isCurrentWeek} onClick={()=>setStart(undefined)}>Current week</button><div className="zoom-controls"><button aria-label="Zoom out" onClick={()=>setScale(Math.max(.65,scale-.1))}>−</button><span>{Math.round(scale*100)}%</span><button aria-label="Zoom in" onClick={()=>setScale(Math.min(1.5,scale+.1))}>+</button></div></div>
+ {error&&<p className="error" role="alert">{error}</p>}{week&&<div className="table-pan" ref={viewport} onWheel={e=>{if(e.ctrlKey){e.preventDefault();setScale(s=>Math.max(.65,Math.min(1.5,s+(e.deltaY<0?.05:-.05))))}}}><table className="week-table" style={{transform:`scale(${scale})`,transformOrigin:'top left'}}><thead><tr>{['Day','Wake time','Sleep time',...columns,'Remarks','Notes / Todo'].map((c,i)=><th key={`${c}-${i}`}>{c}</th>)}</tr></thead><tbody>{week.days.map(day=>{const today=week.days.find(d=>d.isToday)?.date || '';const canOpen=week.isCurrentWeek&&day.date<=today;const slots=day.slots;const valueFor=(name:string)=>slots.find(s=>s.name===name)?.entries.map(e=>typeof e.value==='boolean'?'✓':String(e.value)).join(', ')||'';return <tr key={day.date} onClick={()=>canOpen&&(window.location.href=`/app/day/${day.date}`)} className={canOpen?'clickable-row':''}><th>{fmt(day.date)}</th><td>{valueFor('Wake time')}</td><td>{valueFor('Sleep time')}</td>{columns.map(c=><td key={c}>{valueFor(c)}</td>)}<td>{day.notesCount ? `${day.notesCount} note${day.notesCount === 1 ? '' : 's'}` : ''}</td><td></td></tr>})}</tbody></table></div>}
+ </section><footer className="bottom-island"><Link to="/app">⌂ <span>Home</span></Link><Link className="island-active" to="/app/week">▦ <span>Week</span></Link><Link to="/app/trackers">◷ <span>Trackers</span></Link></footer></main>;
 }

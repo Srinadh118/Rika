@@ -42,4 +42,4 @@ Rika is a quiet daily companion for building consistency and capability—not a 
 - Current-week read and backfill, neutral empty days, unplanned notes, and preserved multi-device collisions for user review.
 - Retired trackers keep their historical day snapshots.
 
-See [API contract](api.md), [authentication and security](authentication.md), and [architecture decisions](decisions.md). AI-generated weekly language/scoring, notification delivery, learned timing, full offline queue/sync, and the mobile feature UI remain future work; the product notes remain authoritative for those features.
+See the [UI/UX handoff](ui-ux-handoff.md), [API contract](api.md), [authentication and security](authentication.md), and [architecture decisions](decisions.md). AI-generated weekly language/scoring, notification delivery, learned timing, and a full offline queue/sync remain future work; the product notes remain authoritative for those features.

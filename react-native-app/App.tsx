@@ -1,17 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
-
-function AppContent() {
-  const { user, loading } = useAuth();
-  if (loading) return <View style={styles.loading}><ActivityIndicator color="#6D4ACB" size="large" /></View>;
-  return <>{user ? <HomeScreen /> : <AuthScreen />}<StatusBar style="dark" /></>;
-}
-
-export default function App() {
-  return <AuthProvider><AppContent /></AuthProvider>;
-}
-
-const styles = StyleSheet.create({ loading: { flex: 1, backgroundColor: '#FBF7F1', alignItems: 'center', justifyContent: 'center' } });
+function AppContent(){const{user,loading}=useAuth();const[showSplash,setShowSplash]=useState(true);const[accentGround,setAccentGround]=useState(false);const scale=useRef(new Animated.Value(1)).current;const letter=useRef(new Animated.Value(1)).current;useEffect(()=>{const ground=setTimeout(()=>setAccentGround(true),550);Animated.sequence([Animated.delay(550),Animated.parallel([Animated.timing(scale,{toValue:35,duration:850,useNativeDriver:true}),Animated.timing(letter,{toValue:0,duration:80,useNativeDriver:true})])]).start();const t=setTimeout(()=>setShowSplash(false),1450);return()=>{clearTimeout(ground);clearTimeout(t);};},[scale,letter]);if(showSplash||loading)return <View style={[styles.splash,{backgroundColor:accentGround?'#F25F5C':'#FFFFFF'}]}><View style={styles.grid}>{Array.from({length:28},(_,i)=><View key={`v${i}`} style={[styles.line,{left:i*20,backgroundColor:accentGround?'#4A4E6930':'#4A4E6920'}]}/>)}{Array.from({length:48},(_,i)=><View key={`h${i}`} style={[styles.lineHorizontal,{top:i*20,backgroundColor:accentGround?'#4A4E6930':'#4A4E6920'}]}/>)}</View><Animated.View style={[styles.mark,{transform:[{scale}],backgroundColor:accentGround?'#F25F5C':'#FFFFFF'}]}><Animated.Text style={[styles.markText,{opacity:letter}]}>r</Animated.Text></Animated.View></View>;return <>{user?<HomeScreen/>:<AuthScreen/>}<StatusBar style="dark"/></>}
+export default function App(){return <AuthProvider><AppContent/></AuthProvider>}
+const styles=StyleSheet.create({splash:{flex:1,backgroundColor:'#FFFFFF',justifyContent:'center',alignItems:'center',overflow:'hidden'},grid:{...StyleSheet.absoluteFillObject,flexDirection:'row'},line:{position:'absolute',top:0,bottom:0,width:1,backgroundColor:'#4A4E6930'},lineHorizontal:{position:'absolute',left:0,right:0,height:1,backgroundColor:'#4A4E6930'},mark:{width:52,height:52,borderWidth:2,borderColor:'#4A4E69',backgroundColor:'#F25F5C',alignItems:'center',justifyContent:'center'},markText:{fontSize:24,fontWeight:'900',color:'#4A4E69'}});

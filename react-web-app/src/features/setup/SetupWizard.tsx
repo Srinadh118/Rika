@@ -1,39 +1,25 @@
 import { useState, type FormEvent } from 'react';
 import { appApi, type TrackerType } from '../../auth/api';
 
-type DraftTracker = { name: string; type: TrackerType };
-const INITIAL_TRACKERS: DraftTracker[] = [{ name: 'Wake time', type: 'time' }, { name: 'Sleep time', type: 'time' }];
-
+type Item = { name: string; type: TrackerType; emoji: string };
+const routine = { wakeTime: '', sleepTime: '', workStart: '', workEnd: '', freeTime: '', existingHobbies: '' };
+const categories = ['Routine', 'Hobby', 'New Habit'];
+const guide = [
+  { title: 'One question at a time.', copy: 'Rika brings the next useful thing into view, without asking you to plan your whole day.' },
+  { title: 'Your week, as it happens.', copy: 'Each day gets a place in the week. Empty days are simply part of the record.' },
+  { title: 'Start quietly.', copy: 'Rika begins with a gentle rhythm and learns from what you choose to log.' },
+];
 export function SetupWizard({ onComplete }: { onComplete: () => void }) {
-  const [trackers, setTrackers] = useState<DraftTracker[]>(INITIAL_TRACKERS);
-  const [routine, setRoutine] = useState({ wakeTime: '', sleepTime: '', workStart: '', workEnd: '', freeTime: '', existingHobbies: '' });
-  const [weekStartsOn, setWeekStartsOn] = useState(1);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  function updateTracker(index: number, field: keyof DraftTracker, value: string) {
-    setTrackers((current) => current.map((tracker, i) => i === index ? { ...tracker, [field]: value } : tracker));
-  }
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setError(''); setBusy(true);
-    try {
-      await appApi.setup({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', weekStartsOn, routine, trackers });
-      onComplete();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save setup'); }
-    finally { setBusy(false); }
-  }
-  return <main className="setup-page"><div className="setup-card"><p className="eyebrow">A QUIETER START</p><h1>Set up your rhythm.</h1><p className="body-copy">Rika starts quietly and learns from what you choose to log. Add only what you want to keep in view. Your routine helps place questions sensibly.</p>
-    <form onSubmit={submit} className="setup-form">
-      <section><div className="section-heading"><span>01</span><div><h2>Your routine</h2><p>These details are only used to place prompts.</p></div></div><div className="field-grid">
-        <label>Usual wake time<input type="time" value={routine.wakeTime} onChange={(e) => setRoutine({ ...routine, wakeTime: e.target.value })} /></label>
-        <label>Usual sleep time<input type="time" value={routine.sleepTime} onChange={(e) => setRoutine({ ...routine, sleepTime: e.target.value })} /></label>
-        <label>Work starts<input type="time" value={routine.workStart} onChange={(e) => setRoutine({ ...routine, workStart: e.target.value })} /></label>
-        <label>Work ends<input type="time" value={routine.workEnd} onChange={(e) => setRoutine({ ...routine, workEnd: e.target.value })} /></label>
-        <label>Week begins<select value={weekStartsOn} onChange={(e) => setWeekStartsOn(Number(e.target.value))}><option value={1}>Monday</option><option value={0}>Sunday</option><option value={2}>Tuesday</option><option value={3}>Wednesday</option><option value={4}>Thursday</option><option value={5}>Friday</option><option value={6}>Saturday</option></select></label>
-        <label className="wide">Free time<textarea value={routine.freeTime} onChange={(e) => setRoutine({ ...routine, freeTime: e.target.value })} placeholder="When do you usually have room in your day?" /></label>
-        <label className="wide">Existing hobbies<textarea value={routine.existingHobbies} onChange={(e) => setRoutine({ ...routine, existingHobbies: e.target.value })} placeholder="Anything you already make time for?" /></label>
-      </div></section>
-      <section><div className="section-heading"><span>02</span><div><h2>Your trackers</h2><p>Each one is a single line in your daily plan.</p></div></div><div className="tracker-drafts">{trackers.map((tracker, index) => <div className="tracker-draft" key={index}><input aria-label="Tracker name" required maxLength={80} value={tracker.name} onChange={(e) => updateTracker(index, 'name', e.target.value)} /><select aria-label="Tracker type" value={tracker.type} onChange={(e) => updateTracker(index, 'type', e.target.value as TrackerType)}><option value="time">Time</option><option value="toggle">Activity</option><option value="numeric">Number</option><option value="note">Note</option></select><button type="button" className="icon-button" aria-label="Remove tracker" onClick={() => setTrackers((current) => current.filter((_, i) => i !== index))}>×</button></div>)}</div><button type="button" className="quiet-link" onClick={() => setTrackers((current) => [...current, { name: '', type: 'toggle' }])}>+ Add a tracker</button></section>
-      {error && <p className="error" role="alert">{error}</p>}<button className="primary-button" disabled={busy || trackers.length === 0}>{busy ? 'Saving…' : 'Begin'}</button>
-    </form>
+  const [step, setStep] = useState(0); const [times, setTimes] = useState(routine);
+  const [category, setCategory] = useState(''); const [draft, setDraft] = useState(''); const [items, setItems] = useState<Item[]>([]);
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  function addItem() { const name = draft.trim(); if (!name) return; const emoji = ['🌱','📚','🎨','🏃','☕','🎧'][items.length % 6]; setItems([...items, { name, type: 'toggle', emoji }]); setDraft(''); }
+  async function finish(event?: FormEvent) { event?.preventDefault(); setBusy(true); setError(''); try { await appApi.setup({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', weekStartsOn: 1, routine: times, trackers: [{ name: 'Wake time', type: 'time' }, { name: 'Sleep time', type: 'time' }, ...items.map(({ name, type }) => ({ name, type }))] }); onComplete(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save setup'); } finally { setBusy(false); } }
+  const progress = step === 0 ? 20 : step === 1 ? 50 : 70 + (step - 2) * 15;
+  return <main className="setup-page rika-surface"><div className="setup-progress"><span style={{ width: `${progress}%` }} /></div><div className="setup-card rika-setup">
+    {step === 0 && <><p className="eyebrow">YOUR RHYTHM</p><h1>When does your day begin and end?</h1><p className="body-copy">A starting point, not a schedule to follow.</p><div className="field-grid"><label>Usual wake-up time<input type="time" value={times.wakeTime} onChange={e => setTimes({ ...times, wakeTime: e.target.value })}/></label><label>Usual sleep time<input type="time" value={times.sleepTime} onChange={e => setTimes({ ...times, sleepTime: e.target.value })}/></label></div><div className="setup-actions"><button className="quiet-link" onClick={() => setStep(1)}>Skip</button><button className="primary-button" onClick={() => setStep(1)}>Next</button></div></>}
+    {step === 1 && <><p className="eyebrow">MAKE IT YOURS</p><h1>What do you want to track?</h1><p className="body-copy">Wake and sleep times are already tracked.</p><label className="visually-hidden" htmlFor="tracker-category">Choose a category</label><select id="tracker-category" className="styled-select" value={category} onChange={e => setCategory(e.target.value)}><option value="">Choose a category</option>{categories.map(value => <option key={value}>{value}</option>)}</select>{category && <><div className="tracker-add-row"><input value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addItem())} placeholder="e.g. workouts"/><button className="primary-button" onClick={addItem}>Add more</button></div><div className="tracker-stack">{items.map((item, index) => <div className="tracker-stack-item" title={item.name} aria-label={`${item.emoji} ${item.name}`} style={{ transform: `translateX(${index * 8}px)`, zIndex: items.length-index }} key={`${item.name}-${index}`}><span>{item.emoji}</span></div>)}</div></>}<div className="setup-actions"><button className="quiet-link" onClick={() => setStep(0)}>Back</button><button className="primary-button" onClick={() => setStep(2)}>Next</button></div></>}
+    {step >= 2 && step <= 4 && <><p className="eyebrow">HOW RIKA WORKS · {step - 1} OF 3</p><div className="guide-visual" aria-hidden="true">{step === 2 ? <div className="guide-question"><span>RIKA ASKS</span><b>What time did you wake up?</b><i>07:15</i></div> : step === 3 ? <div className="guide-week">{['M','T','W','T','F','S','S'].map((day, i) => <span key={i}>{day}<b>{i < 3 ? '·' : ''}</b></span>)}</div> : <div className="guide-mark">r</div>}</div><h1>{guide[step-2].title}</h1><p className="body-copy">{guide[step-2].copy}</p><div className="setup-actions">{step > 2 ? <button className="quiet-link" onClick={() => setStep(step-1)}>Back</button> : <span/>}<button className="primary-button" disabled={busy} onClick={() => step < 4 ? setStep(step+1) : void finish()}>{step < 4 ? 'Next' : busy ? 'Starting…' : 'Begin'}</button></div></>}
+    {error && <p className="error" role="alert">{error}</p>}
   </div></main>;
 }
