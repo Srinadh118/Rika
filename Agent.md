@@ -8,9 +8,7 @@
 
 ## Product requirements
 
-- Treat [`Rika Product Notes.md`](Rika%20Product%20Notes.md) as the product reference throughout planning, implementation, and review.
-- Preserve decisions marked as locked in the notes unless the user explicitly changes them. The notes currently have no outstanding open questions; items deferred to real usage are intentional, not blockers.
-- When implementation details are not covered by the notes, ask the user before making product-level assumptions and update the notes or project documentation when decisions are made.
+- Just follow what user says to do.
 
 ## Architecture and API
 
@@ -20,9 +18,8 @@
 
 ## Design system
 
-- Follow the product's art direction in `Rika Product Notes.md`: bright, bold interfaces on a warm off-white, lavender (`#c4a7e7`) and rose (`#ebbcba`) accents, 10px corners, generous spacing, and deliberate type contrast. Do not use dark backgrounds at launch.
-- Keep screens modern, minimal, modular, and consistent across web and mobile while respecting each platform's interaction patterns.
-- The product notes are authoritative if their art direction conflicts with earlier generic palette guidance.
+- Follow `DESIGN.md` and 
+- Just follow what user says to do.
 
 ## Skills
 
