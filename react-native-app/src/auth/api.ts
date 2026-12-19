@@ -4,10 +4,13 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1
 const REFRESH_KEY = 'daily-tracker.refresh-token';
 export interface User { id: string; email: string }
 export type TrackerType = 'toggle' | 'numeric' | 'time' | 'note';
-export interface Tracker { _id: string; name: string; type: TrackerType; daysOfWeek: number[]; window?: { start: string | null; end: string | null } }
+export type TrackerCategory = 'routine' | 'habit' | 'task' | 'activity' | 'event';
+export interface TrackerField { key: string; label: string; type: TrackerType; required: boolean }
+export interface TrackerInput { name: string; category?: TrackerCategory; fields?: TrackerField[]; type?: TrackerType; daysOfWeek?: number[] }
+export interface Tracker { _id: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; daysOfWeek: number[]; window?: { start: string | null; end: string | null } }
 export interface Profile { onboardingComplete: boolean; timezone: string; weekStartsOn: number; routine: { wakeTime: string; sleepTime: string; workStart: string; workEnd: string; freeTime: string; existingHobbies: string } }
-export interface DaySlot { trackerId: string; name: string; type: TrackerType; state: 'unseen' | 'acknowledged' | 'resolved' | 'unlogged'; resolution: 'done' | 'skipped' | 'logged' | null; skipReason: string | null; entries: { entryId: string; value: unknown; loggedAt: string; deviceId: string | null }[]; needsReview: boolean; collisionResolution?: 'same_event' | 'separate_events' | null }
-export interface Day { date: string; isToday: boolean; slots: DaySlot[]; notes: { noteId: string; text: string; loggedAt: string }[]; question: { trackerId: string; name: string; type: TrackerType; prompt: string } | null; empty: boolean }
+export interface DaySlot { trackerId: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; state: 'unseen' | 'acknowledged' | 'resolved' | 'unlogged'; resolution: 'done' | 'skipped' | 'logged' | null; skipReason: string | null; entries: { entryId: string; value: unknown; loggedAt: string; deviceId: string | null }[]; needsReview: boolean; collisionResolution?: 'same_event' | 'separate_events' | null }
+export interface Day { date: string; isToday: boolean; slots: DaySlot[]; notes: { noteId: string; text: string; loggedAt: string }[]; question: { trackerId: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; prompt: string } | null; empty: boolean }
 export interface Week { weekStart: string; weekEnd: string; isCurrentWeek: boolean; days: { date: string; isToday: boolean; empty: boolean; entriesCount: number; notesCount: number; slots: DaySlot[] }[] }
 interface ApiError { error?: { message?: string } }
 class ApiRequestError extends Error { constructor(message: string, readonly status: number) { super(message); } }
@@ -57,12 +60,12 @@ export const authApi = {
 };
 export const trackerApi = {
   async list() { return (await request<{ data: { trackers: Tracker[] } }>('/trackers')).data.trackers; },
-  async create(tracker: { name: string; type: TrackerType; daysOfWeek?: number[] }) { return (await request<{ data: { tracker: Tracker } }>('/trackers', json('POST', tracker))).data.tracker; },
+  async create(tracker: TrackerInput) { return (await request<{ data: { tracker: Tracker } }>('/trackers', json('POST', tracker))).data.tracker; },
   async archive(id: string) { return request<void>(`/trackers/${id}`, { method: 'DELETE' }); },
 };
 export const appApi = {
   async profile() { return (await request<{ data: { profile: Profile } }>('/profile')).data.profile; },
-  async setup(value: { timezone: string; weekStartsOn: number; routine: Profile['routine']; trackers: { name: string; type: TrackerType }[] }) { return request<void>('/profile/setup', json('POST', value)); },
+  async setup(value: { timezone: string; weekStartsOn: number; routine: Profile['routine']; trackers: TrackerInput[] }) { return request<void>('/profile/setup', json('POST', value)); },
   async day(date?: string) { return (await request<{ data: { day: Day } }>(date ? `/days/${date}` : '/days/today')).data.day; },
   async acknowledge(date: string, trackerId: string) { return (await request<{ data: { day: Day } }>(`/days/${date}/slots/${trackerId}/acknowledge`, json('POST', {}))).data.day; },
   async log(date: string, trackerId: string, value: unknown) { return (await request<{ data: { day: Day } }>(`/days/${date}/slots/${trackerId}/entries`, json('POST', { value, deviceId: 'mobile' }))).data.day; },

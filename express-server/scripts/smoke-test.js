@@ -54,6 +54,31 @@ async function run() {
     profileResponse = await fetch(`${baseUrl}/profile`, { headers });
     assert.equal((await profileResponse.json()).data.profile.onboardingComplete, true, 'profile reflects completed onboarding');
 
+    const dynamicTrackerResponse = await fetch(`${baseUrl}/trackers`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        name: 'Morning check-in', category: 'activity', daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
+        fields: [
+          { key: 'started_at', label: 'Started at', type: 'time', required: true },
+          { key: 'energy', label: 'Energy', type: 'numeric', required: true },
+          { key: 'note', label: 'Note', type: 'note', required: false },
+        ],
+      }),
+    });
+    assert.equal(dynamicTrackerResponse.status, 201, 'categorized multi-field tracker is created');
+    const dynamicTracker = (await dynamicTrackerResponse.json()).data.tracker;
+    assert.equal(dynamicTracker.category, 'activity');
+    assert.equal(dynamicTracker.fields.length, 3);
+    const taskTrackerResponse = await fetch(`${baseUrl}/trackers`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ name: 'Gate prep', category: 'task', daysOfWeek: [0, 1, 2, 3, 4, 5, 6], fields: [
+        { key: 'subject', label: 'One subject', type: 'toggle', required: true },
+        { key: 'revision', label: 'Revise notes', type: 'toggle', required: true },
+      ] }),
+    });
+    assert.equal(taskTrackerResponse.status, 201, 'task checklist tracker is created');
+    const taskTracker = (await taskTrackerResponse.json()).data.tracker;
+
     let response = await fetch(`${baseUrl}/days/today`, { headers });
     assert.equal(response.status, 200, 'today endpoint creates and returns the day');
     let day = (await response.json()).data.day;
@@ -61,6 +86,32 @@ async function run() {
     const wakeId = day.question.trackerId;
     const readingId = day.slots.find((slot) => slot.name === 'Reading').trackerId;
     const meditationId = day.slots.find((slot) => slot.name === 'Meditation').trackerId;
+    const dynamicSlot = day.slots.find((slot) => slot.trackerId === dynamicTracker._id);
+    assert.ok(dynamicSlot, 'day includes the categorized tracker');
+    assert.equal(dynamicSlot.category, 'activity');
+    assert.deepEqual(dynamicSlot.fields.map((field) => field.key), ['started_at', 'energy', 'note']);
+    const taskSlot = day.slots.find((slot) => slot.trackerId === taskTracker._id);
+    assert.ok(taskSlot, 'day includes the task checklist');
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${taskTracker._id}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: { subject: true }, deviceId: 'task-device' }) });
+    assert.equal(response.status, 201, 'partial task checklist updates are accepted');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === taskTracker._id).state, 'acknowledged', 'partial task progress remains in progress');
+    assert.equal(day.slots.find((slot) => slot.trackerId === taskTracker._id).entries.length, 1, 'same-device checklist updates reuse the current task entry');
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${taskTracker._id}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: { subject: true, revision: true }, deviceId: 'task-device' }) });
+    assert.equal(response.status, 201, 'complete task checklist updates are accepted');
+    day = (await response.json()).data.day;
+    assert.equal(day.slots.find((slot) => slot.trackerId === taskTracker._id).state, 'resolved', 'task resolves after every required item is complete');
+
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${dynamicTracker._id}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: { started_at: '08:15' } }) });
+    assert.equal(response.status, 400, 'missing required dynamic values are rejected');
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${dynamicTracker._id}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: { started_at: 'eight', energy: 'high' } }) });
+    assert.equal(response.status, 400, 'invalid dynamic field types are rejected');
+    response = await fetch(`${baseUrl}/days/${day.date}/slots/${dynamicTracker._id}/entries`, { method: 'POST', headers, body: JSON.stringify({ value: { started_at: '08:15', energy: 7, note: 'Felt ready' } }) });
+    const dynamicEntryPayload = await response.json();
+    assert.equal(response.status, 201, `valid dynamic field object succeeds: ${dynamicEntryPayload.error?.message || ''}`);
+    day = dynamicEntryPayload.data.day;
+    assert.deepEqual(day.slots.find((slot) => slot.trackerId === dynamicTracker._id).entries[0].value, { started_at: '08:15', energy: 7, note: 'Felt ready' });
 
     response = await fetch(`${baseUrl}/days/${day.date}/slots/${wakeId}/acknowledge`, { method: 'POST', headers, body: '{}' });
     assert.equal(response.status, 200, 'acknowledgment succeeds');

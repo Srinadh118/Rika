@@ -10,7 +10,9 @@ const entrySchema = new mongoose.Schema({
 const slotSchema = new mongoose.Schema({
   trackerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tracker', required: true },
   name: { type: String, required: true },
-  type: { type: String, required: true, enum: ['toggle', 'numeric', 'time', 'note'] },
+  category: { type: String, enum: ['routine', 'habit', 'task', 'activity', 'event'], default: 'routine' },
+  fields: { type: [new mongoose.Schema({ key: String, label: String, type: { type: String, enum: ['toggle', 'numeric', 'time', 'note'] }, required: Boolean }, { _id: false })], default: [] },
+  type: { type: String, required: false, enum: ['toggle', 'numeric', 'time', 'note', null], default: null },
   state: { type: String, enum: ['unseen', 'acknowledged', 'resolved', 'unlogged'], default: 'unseen' },
   acknowledgedAt: { type: Date, default: null },
   resolution: { type: String, enum: ['done', 'skipped', 'logged', null], default: null },

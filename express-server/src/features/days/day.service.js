@@ -29,7 +29,10 @@ async function buildDay(userId, date, profile, persist = true) {
   const weekStart = getWeekStart(profile.today, profile.weekStartsOn);
   if (!day && persist && date >= weekStart && date <= profile.today) {
     const trackers = await Tracker.find({ user: userId, archivedAt: null, daysOfWeek: weekday(date) }).sort({ sortOrder: 1, createdAt: 1 });
-    const slots = trackers.map((tracker) => ({ trackerId: tracker._id, name: tracker.name, type: tracker.type, state: date < profile.today ? 'unlogged' : 'unseen' }));
+    const slots = trackers.map((tracker) => {
+      const fields = tracker.fields?.length ? tracker.fields : [{ key: 'value', label: tracker.name, type: tracker.type || 'toggle', required: true }];
+      return { trackerId: tracker._id, name: tracker.name, category: tracker.category || 'routine', fields, type: tracker.type || (fields.length === 1 ? fields[0].type : null), state: date < profile.today ? 'unlogged' : 'unseen' };
+    });
     try { day = await Day.create({ user: userId, date, slots }); }
     catch (error) {
       if (error.code !== 11000) throw error;
@@ -53,7 +56,7 @@ async function buildDay(userId, date, profile, persist = true) {
 function serializeDay(day, isToday) {
   const plain = typeof day.toObject === 'function' ? day.toObject() : day;
   const slots = plain.slots.map((slot) => ({
-    trackerId: String(slot.trackerId), name: slot.name, type: slot.type, state: slot.state,
+    trackerId: String(slot.trackerId), name: slot.name, category: slot.category || 'routine', fields: slot.fields?.length ? slot.fields : [{ key: 'value', label: slot.name, type: slot.type || 'toggle', required: true }], type: slot.type || null, state: slot.state,
     resolution: slot.resolution || null, skipReason: slot.skipReason || null,
     acknowledgedAt: slot.acknowledgedAt || null,
     entries: slot.entries.map((entry) => ({ entryId: entry.entryId, deviceId: entry.deviceId || null, value: entry.value, loggedAt: entry.loggedAt })),
@@ -67,20 +70,21 @@ function serializeDay(day, isToday) {
     isToday,
     slots,
     notes,
-    question: questionSlot ? { trackerId: questionSlot.trackerId, name: questionSlot.name, type: questionSlot.type, prompt: promptFor(questionSlot) } : null,
+    question: questionSlot ? { trackerId: questionSlot.trackerId, name: questionSlot.name, category: questionSlot.category, fields: questionSlot.fields, type: questionSlot.type, prompt: promptFor(questionSlot) } : null,
     empty: slots.every((slot) => slot.entries.length === 0 && slot.state !== 'resolved') && notes.length === 0,
   };
 }
 
 function promptFor(slot) {
-  if (slot.type === 'time') {
+  if (slot.fields?.length > 1) return `Log ${slot.name}`;
+  if ((slot.fields?.[0]?.type || slot.type) === 'time') {
     const name = slot.name.toLowerCase();
     if (name.includes('wake')) return 'What time did you wake up?';
     if (name.includes('sleep')) return 'What time did you go to sleep?';
     return `What time did ${slot.name} happen?`;
   }
-  if (slot.type === 'toggle') return `How did ${slot.name} go today?`;
-  if (slot.type === 'numeric') return `How much for ${slot.name}?`;
+  if ((slot.fields?.[0]?.type || slot.type) === 'toggle') return `How did ${slot.name} go today?`;
+  if ((slot.fields?.[0]?.type || slot.type) === 'numeric') return `How much for ${slot.name}?`;
   return `Anything to note about ${slot.name}?`;
 }
 
@@ -138,14 +142,37 @@ async function updateSlot(userId, date, trackerId, action, payload) {
     const { value, deviceId } = payload;
     const validDeviceId = deviceId === undefined || (typeof deviceId === 'string' && deviceId.length <= 120);
     if (!validDeviceId) throw Object.assign(new Error('deviceId must be at most 120 characters'), { status: 400 });
-    const valid = slot.type === 'toggle' ? typeof value === 'boolean'
-      : slot.type === 'numeric' ? typeof value === 'number' && Number.isFinite(value)
-        : slot.type === 'time' ? typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-          : typeof value === 'string' && value.trim().length > 0 && value.length <= 2000;
-    if (!valid) throw Object.assign(new Error(`value is invalid for a ${slot.type} tracker`), { status: 400 });
-    slot.entries.push({ value, deviceId: deviceId || null, loggedAt: new Date() });
-    slot.state = 'resolved';
-    slot.resolution = 'done';
+    const fields = slot.fields?.length ? slot.fields : [{ key: 'value', label: slot.name, type: slot.type || 'note', required: true }];
+    const values = fields.length === 1 && (!value || typeof value !== 'object' || Array.isArray(value)) ? { [fields[0].key]: value } : value;
+    if (!values || typeof values !== 'object' || Array.isArray(values)) throw Object.assign(new Error('value must be an object keyed by field'), { status: 400 });
+    for (const field of fields) {
+      const fieldValue = values[field.key];
+      if (field.required && slot.category !== 'task' && (fieldValue === undefined || fieldValue === null || fieldValue === '')) throw Object.assign(new Error(`${field.label} is required`), { status: 400 });
+      if (fieldValue === undefined || fieldValue === null || fieldValue === '') continue;
+      const valid = field.type === 'toggle' ? typeof fieldValue === 'boolean'
+        : field.type === 'numeric' ? typeof fieldValue === 'number' && Number.isFinite(fieldValue)
+          : field.type === 'time' ? typeof fieldValue === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(fieldValue)
+            : typeof fieldValue === 'string' && fieldValue.length <= 2000;
+      if (!valid) throw Object.assign(new Error(`${field.label} is invalid for a ${field.type} field`), { status: 400 });
+    }
+    const storedValue = slot.category !== 'task' && fields.length === 1 && Object.hasOwn(values, 'value') ? values.value : values;
+    if (slot.category === 'task') {
+      const previous = slot.entries.find((entry) => entry.deviceId === (deviceId || null));
+      if (previous) {
+        previous.value = { ...(previous.value && typeof previous.value === 'object' ? previous.value : {}), ...storedValue };
+        previous.loggedAt = new Date();
+      } else {
+        slot.entries.push({ value: storedValue, deviceId: deviceId || null, loggedAt: new Date() });
+      }
+      const taskValues = slot.entries.find((entry) => entry.deviceId === (deviceId || null))?.value || storedValue;
+      const complete = fields.filter((field) => field.required !== false).every((field) => field.type === 'toggle' ? taskValues[field.key] === true : taskValues[field.key] !== undefined && taskValues[field.key] !== null && taskValues[field.key] !== '');
+      slot.state = complete ? 'resolved' : 'acknowledged';
+      slot.resolution = complete ? 'done' : null;
+    } else {
+      slot.entries.push({ value: storedValue, deviceId: deviceId || null, loggedAt: new Date() });
+      slot.state = 'resolved';
+      slot.resolution = 'done';
+    }
     slot.skipReason = null;
     slot.collisionResolution = null;
     slot.collisionReviewedAt = null;

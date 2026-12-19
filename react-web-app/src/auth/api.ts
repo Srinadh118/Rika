@@ -2,13 +2,16 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api/v1';
 
 export interface User { id: string; email: string }
 export type TrackerType = 'toggle' | 'numeric' | 'time' | 'note';
-export interface Tracker { _id: string; name: string; type: TrackerType; daysOfWeek: number[]; window?: { start: string | null; end: string | null } }
+export type TrackerCategory = 'routine' | 'habit' | 'task' | 'activity' | 'event';
+export interface TrackerField { key: string; label: string; type: TrackerType; required: boolean }
+export interface TrackerInput { name: string; category?: TrackerCategory; fields?: TrackerField[]; type?: TrackerType; daysOfWeek?: number[] }
+export interface Tracker { _id: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; daysOfWeek: number[]; window?: { start: string | null; end: string | null } }
 export interface DaySlot {
-  trackerId: string; name: string; type: TrackerType; state: 'unseen' | 'acknowledged' | 'resolved' | 'unlogged';
+  trackerId: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; state: 'unseen' | 'acknowledged' | 'resolved' | 'unlogged';
   resolution: 'done' | 'skipped' | 'logged' | null; skipReason: string | null; entries: { entryId: string; value: unknown; loggedAt: string; deviceId: string | null }[];
   needsReview: boolean; collisionResolution?: 'same_event' | 'separate_events' | null;
 }
-export interface Day { date: string; isToday: boolean; slots: DaySlot[]; notes: { noteId: string; text: string; loggedAt: string }[]; question: { trackerId: string; name: string; type: TrackerType; prompt: string } | null; empty: boolean }
+export interface Day { date: string; isToday: boolean; slots: DaySlot[]; notes: { noteId: string; text: string; loggedAt: string }[]; question: { trackerId: string; name: string; category: TrackerCategory; fields: TrackerField[]; type?: TrackerType | null; prompt: string } | null; empty: boolean }
 export interface Profile {
   onboardingComplete: boolean; timezone: string; weekStartsOn: number;
   routine: { wakeTime: string; sleepTime: string; workStart: string; workEnd: string; freeTime: string; existingHobbies: string };
@@ -75,7 +78,7 @@ export const authApi = {
 
 export const trackerApi = {
   async list() { return (await request<{ data: { trackers: Tracker[] } }>('/trackers')).data.trackers; },
-  async create(tracker: { name: string; type: TrackerType; daysOfWeek?: number[] }) {
+  async create(tracker: TrackerInput) {
     return (await request<{ data: { tracker: Tracker } }>('/trackers', { method: 'POST', body: JSON.stringify(tracker) })).data.tracker;
   },
   async archive(id: string) { return request(`/trackers/${id}`, { method: 'DELETE' }); },
@@ -83,7 +86,7 @@ export const trackerApi = {
 
 export const appApi = {
   async profile() { return (await request<{ data: { profile: Profile } }>('/profile')).data.profile; },
-  async setup(value: { timezone: string; weekStartsOn: number; routine: Profile['routine']; trackers: { name: string; type: TrackerType }[] }) {
+  async setup(value: { timezone: string; weekStartsOn: number; routine: Profile['routine']; trackers: TrackerInput[] }) {
     return request('/profile/setup', { method: 'POST', body: JSON.stringify(value) });
   },
   async day(date?: string) {

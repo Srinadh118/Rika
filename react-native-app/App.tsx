@@ -82,7 +82,7 @@ function AppContent() {
           <AuthScreen onSuccess={() => undefined} />
         </Animated.View>
       )}
-      <StatusBar style={showLoginTransition ? 'light' : 'auto'} />
+      {showLoginTransition && <StatusBar hidden />}
     </View>
   );
 }

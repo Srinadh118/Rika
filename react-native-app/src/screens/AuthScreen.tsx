@@ -46,7 +46,7 @@ export function AuthScreen({ onSuccess }: { onSuccess?: () => void }) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.panel}>
-        <Text style={styles.kicker}>RIKA / DAILY RECORD</Text>
+        <Text style={styles.kicker}>RIKA.</Text>
         <Text style={styles.title}>{mode === 'login' ? 'WELCOME BACK.' : 'START HERE.'}</Text>
         <Text style={styles.description}>A place to keep the days as they happen.</Text>
 
@@ -117,7 +117,7 @@ const styles = StyleSheet.create({
   },
   kicker: {
     marginBottom: 36,
-    color: '#A1A1AA',
+    color: '#0000FF',
     fontFamily: 'monospace',
     fontSize: 12,
     fontWeight: '700',
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
     height: 56,
     paddingHorizontal: 14,
     borderWidth: 3,
-    borderColor: '#FFFFFF',
+    borderColor: '#000000',
     borderRadius: 0,
     color: '#000000',
     backgroundColor: '#FFFFFF',
